@@ -6,7 +6,7 @@ function ringColor(score) {
   return "text-rose-500";
 }
 
-export default function JobCard({ ranked, onSelect, onSave }) {
+export default function JobCard({ ranked, onSelect, onSave, saveDisabled = false, saveLabel = "Save" }) {
   const { job } = ranked;
   const pct = Math.round(ranked.final_score * 100);
   const circumference = 2 * Math.PI * 18;
@@ -84,8 +84,8 @@ export default function JobCard({ ranked, onSelect, onSave }) {
           </button>
         )}
         {onSave && (
-          <button className="btn-ghost py-2" onClick={() => onSave(job.id)}>
-            Save
+          <button className="btn-ghost py-2" disabled={saveDisabled} onClick={() => onSave(job.id)}>
+            {saveLabel}
           </button>
         )}
         {job.url && (

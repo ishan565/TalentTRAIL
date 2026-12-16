@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Upload,
@@ -27,10 +27,22 @@ const links = [
   { to: "/roadmap", label: "Career Roadmap", icon: Map },
 ];
 
+export function MobileNavigation() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <nav aria-label="Workspace" className="shrink-0 border-b border-slate-200 p-3 dark:border-slate-800 md:hidden">
+      <select aria-label="Workspace page" className="input" value={pathname} onChange={(event) => navigate(event.target.value)}>
+        {links.map(({ to, label }) => <option key={to} value={to}>{label}</option>)}
+      </select>
+    </nav>
+  );
+}
+
 export default function Sidebar() {
   return (
-    <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:block">
-      <nav className="flex flex-col gap-1.5 p-4">
+    <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:block">
+      <nav aria-label="Workspace" className="flex flex-col gap-1.5 p-4">
         <p className="px-3 pb-2 pt-1 text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Workspace
         </p>

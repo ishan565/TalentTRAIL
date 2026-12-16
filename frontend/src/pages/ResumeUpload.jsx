@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Upload, CheckCircle2 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 
 export default function ResumeUpload() {
   const [resume, setResume] = useState(null);
@@ -8,10 +8,21 @@ export default function ResumeUpload() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.activeResume().then(setResume).catch(() => {});
+    let ignore = false;
+    api.activeResume().then((resume) => { if (!ignore) setResume(resume); }).catch((err) => {
+      if (!ignore && err?.response?.status !== 404) {
+        setError(requestError(err, "Couldn’t load your current resume."));
+      }
+    });
+    return () => { ignore = true; };
   }, []);
 
   const handleFile = async (file) => {
+    if (busy) return;
+    if (file.size > 10 * 1024 * 1024 || file.size === 0) {
+      setError(file.size === 0 ? "The file is empty." : "Choose a file that is 10 MB or smaller.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -19,7 +30,7 @@ export default function ResumeUpload() {
       const analyzed = await api.analyzeResume(uploaded.id);
       setResume(analyzed);
     } catch (e) {
-      setError(e?.response?.data?.detail ?? "Upload failed");
+      setError(requestError(e, "Couldn’t upload and analyze your resume. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -37,13 +48,18 @@ export default function ResumeUpload() {
         <span className="text-xs text-slate-400">Max 10 MB</span>
         <input
           type="file"
-          accept=".pdf,.docx,.doc,.txt,.md"
+          accept=".pdf,.docx,.txt,.md"
           className="hidden"
-          onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) handleFile(file);
+          }}
         />
       </label>
 
-      {error && <p className="text-sm text-rose-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
 
       {resume?.parsed && (
         <div className="card space-y-3">

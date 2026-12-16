@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Building2, GripVertical, Plus, X } from "lucide-react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 
 const COLUMNS = [
   { id: "saved", label: "Saved", accent: "bg-slate-400" },
@@ -30,8 +30,21 @@ export default function ApplicationBoard() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [boardError, setBoardError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [movingId, setMovingId] = useState(null);
 
-  const load = () => api.applications().then(setApps).catch(() => {});
+  const load = async () => {
+    setLoading(true);
+    setBoardError("");
+    try {
+      setApps(await api.applications());
+    } catch (err) {
+      setBoardError(requestError(err, "Couldn’t load your applications."));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     load();
@@ -45,13 +58,16 @@ export default function ApplicationBoard() {
 
   const move = async (id, status) => {
     const current = apps.find((a) => a.id === id);
-    if (!current || current.status === status) return;
-    // Optimistic update, then persist.
-    setApps((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    if (!current || current.status === status || movingId !== null) return;
+    setMovingId(id);
+    setBoardError("");
     try {
-      await api.updateApplication(id, status);
-    } catch {
-      load(); // revert from server on failure
+      const updated = await api.updateApplication(id, status);
+      setApps((previous) => previous.map((app) => app.id === id ? updated : app));
+    } catch (err) {
+      setBoardError(requestError(err, "Couldn’t move the application. Please try again."));
+    } finally {
+      setMovingId(null);
     }
   };
 
@@ -101,6 +117,7 @@ export default function ApplicationBoard() {
         </h2>
         <button
           type="button"
+          disabled={loading || saving}
           onClick={openAdd}
           className="inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-600"
         >
@@ -108,6 +125,13 @@ export default function ApplicationBoard() {
           Add job
         </button>
       </div>
+
+      {loading && <p role="status">Loading applications…</p>}
+      {boardError && (
+        <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">
+          {boardError} <button className="underline" onClick={load} disabled={saving || movingId !== null}>Refresh tracker</button>
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {COLUMNS.map((col) => {
@@ -142,7 +166,7 @@ export default function ApplicationBoard() {
                 {items.map((a) => (
                   <article
                     key={a.id}
-                    draggable
+                    draggable={!loading && movingId === null}
                     onDragStart={() => setDragId(a.id)}
                     onDragEnd={() => {
                       setDragId(null);
@@ -169,6 +193,15 @@ export default function ApplicationBoard() {
                         )}
                       </div>
                     </div>
+                    <select
+                      aria-label={`Application status for ${a.job?.title ?? `job ${a.job_id}`}`}
+                      className="input mt-2 !px-2 !py-1 text-xs"
+                      value={a.status}
+                      disabled={loading || movingId !== null}
+                      onChange={(event) => move(a.id, event.target.value)}
+                    >
+                      {COLUMNS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                    </select>
                   </article>
                 ))}
 

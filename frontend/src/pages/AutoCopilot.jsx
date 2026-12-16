@@ -17,7 +17,7 @@ import {
   Wrench,
   Award,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 import ATSScoreCard from "../components/ATSScoreCard";
 import KeywordGapTable from "../components/KeywordGapTable";
 
@@ -42,27 +42,19 @@ export default function AutoCopilot() {
   const [location, setLocation] = useState("India");
   const [hasResume, setHasResume] = useState(true);
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api
       .activeResume()
       .then((r) => setHasResume(Boolean(r?.parsed)))
-      .catch(() => setHasResume(false));
+      .catch((err) => {
+        if (err?.response?.status === 404) setHasResume(false);
+      });
   }, []);
-
-  // Animate the agent timeline while the backend runs the real pipeline.
-  useEffect(() => {
-    if (!running) return;
-    setProgress(0);
-    const t = setInterval(() => {
-      setProgress((p) => (p < PIPELINE.length - 1 ? p + 1 : p));
-    }, 1100);
-    return () => clearInterval(t);
-  }, [running]);
 
   const runAuto = async () => {
     setRunning(true);
@@ -70,13 +62,10 @@ export default function AutoCopilot() {
     setResult(null);
     setSaved(false);
     try {
-      const data = await api.runPipeline(query, location);
+      const data = await api.runPipeline(query.trim(), location.trim());
       setResult(data);
     } catch (e) {
-      setError(
-        e?.response?.data?.detail ??
-          "The pipeline failed to run. Make sure the backend is running and try again."
-      );
+      setError(requestError(e, "The pipeline couldn’t run. Please try again."));
     } finally {
       setRunning(false);
     }
@@ -94,8 +83,8 @@ export default function AutoCopilot() {
       Object.values(result.cover_letters)[0] ||
       "");
 
-  const completedAgents = new Set(
-    (result?.execution_history ?? []).map((h) => h.agent)
+  const agentStatuses = new Map(
+    (result?.execution_history ?? []).map((h) => [h.agent, h.status])
   );
 
   const downloadLetter = () => {
@@ -104,12 +93,27 @@ export default function AutoCopilot() {
     a.href = URL.createObjectURL(blob);
     a.download = "cover-letter.txt";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   const saveTopJob = async () => {
-    if (!topJob?.id) return;
-    await api.createApplication(topJob.id, "applied");
-    setSaved(true);
+    if (!topJob || saving || saved) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (topJob.id) {
+        await api.createApplication(topJob.id, "saved");
+      } else {
+        await api.createManualApplication({
+          title: topJob.title, company: topJob.company, location: topJob.location, url: topJob.url,
+        });
+      }
+      setSaved(true);
+    } catch (err) {
+      setError(requestError(err, "Couldn’t save the match to your tracker. Please try again."));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -155,6 +159,7 @@ export default function AutoCopilot() {
             <input
               className="input border-0 shadow-none focus:ring-0 dark:bg-slate-900"
               placeholder="Role or keywords"
+              maxLength={200}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               disabled={running}
@@ -167,7 +172,7 @@ export default function AutoCopilot() {
             onChange={(e) => setLocation(e.target.value)}
             disabled={running}
           />
-          <button className="btn" onClick={runAuto} disabled={running || !query.trim()}>
+          <button className="btn" onClick={runAuto} disabled={running || saving || !query.trim()}>
             {running ? (
               <>
                 <Loader2 className="animate-spin" size={16} /> Running…
@@ -182,7 +187,7 @@ export default function AutoCopilot() {
       </div>
 
       {error && (
-        <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
+        <div role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
           {error}
         </div>
       )}
@@ -193,26 +198,27 @@ export default function AutoCopilot() {
           <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
             <Sparkles size={18} className="text-brand-500" /> Agent pipeline
           </h2>
+          {running && <p role="status" className="mb-3 text-sm">Running agents… Results will appear here when they finish.</p>}
           <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {PIPELINE.map((agent, i) => {
-              const done = result ? completedAgents.has(agent) : i < progress;
-              const active = running && i === progress;
+              const done = agentStatuses.get(agent) === "ok";
+              const failed = agentStatuses.get(agent) === "error";
               return (
                 <li
                   key={agent}
                   className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-medium transition-all ${
                     done
                       ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
-                      : active
-                      ? "border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300"
+                      : failed
+                      ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
                       : "border-slate-200 text-slate-400 dark:border-slate-700 dark:text-slate-500"
                   }`}
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center">
                     {done ? (
-                      <CheckCircle2 size={18} />
-                    ) : active ? (
-                      <Loader2 size={16} className="animate-spin" />
+                      <CheckCircle2 size={18} aria-label="Completed" />
+                    ) : failed ? (
+                      <AlertTriangle size={16} aria-label="Failed" />
                     ) : (
                       <span className="text-xs font-bold">{i + 1}</span>
                     )}
@@ -228,6 +234,7 @@ export default function AutoCopilot() {
       {/* Results */}
       {result && (
         <div className="space-y-5 animate-fade-in-up">
+          {!topJob && <p role="status" className="card">No ranked matches. Try different search terms or upload a resume.</p>}
           {/* Top match */}
           {topJob && (
             <div className="card border-brand-200 bg-brand-50/60 dark:border-brand-500/30 dark:bg-slate-900">
@@ -259,14 +266,14 @@ export default function AutoCopilot() {
                 )}
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
-                <button className="btn" onClick={saveTopJob} disabled={saved}>
+                <button className="btn" onClick={saveTopJob} disabled={saved || saving}>
                   {saved ? (
                     <>
                       <CheckCircle2 size={16} /> Saved to tracker
                     </>
                   ) : (
                     <>
-                      Save to tracker <ArrowRight size={16} />
+                      {saving ? "Saving…" : "Save to tracker"} <ArrowRight size={16} />
                     </>
                   )}
                 </button>
@@ -311,18 +318,18 @@ export default function AutoCopilot() {
           {keywords && <KeywordGapTable data={keywords} />}
 
           {/* Optimized resume */}
-          {optimized?.optimized_bullets?.length > 0 && (
+          {Array.isArray(optimized?.optimized_bullets) && optimized.optimized_bullets.length > 0 && (
             <div className="card">
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Optimized resume
               </h2>
-              {optimized.improved_summary && (
+              {typeof optimized.improved_summary === "string" && optimized.improved_summary && (
                 <p className="mt-1 mb-3 text-sm text-slate-500 dark:text-slate-400">
                   {optimized.improved_summary}
                 </p>
               )}
               <ul className="space-y-2">
-                {optimized.optimized_bullets.map((b, i) => (
+                {optimized.optimized_bullets.filter((bullet) => typeof bullet === "string").map((b, i) => (
                   <li
                     key={i}
                     className="flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
@@ -394,7 +401,7 @@ export default function AutoCopilot() {
                         {k.replace("_", " ")}
                       </p>
                       <ul className="space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
-                        {(recs.roadmap[k] ?? []).map((s, i) => (
+                        {(Array.isArray(recs.roadmap[k]) ? recs.roadmap[k].filter((step) => typeof step === "string") : []).map((s, i) => (
                           <li key={i} className="flex gap-2">
                             <span className="text-brand-400">•</span>
                             {s}
@@ -429,14 +436,14 @@ export default function AutoCopilot() {
 }
 
 function PlanList({ icon: Icon, title, items }) {
-  if (!items?.length) return null;
+  if (!Array.isArray(items) || !items.length) return null;
   return (
     <div>
       <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
         <Icon size={15} className="text-brand-500" /> {title}
       </p>
       <ul className="space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
-        {items.map((it, i) => (
+        {items.filter((item) => typeof item === "string").map((it, i) => (
           <li key={i} className="flex gap-2">
             <span className="text-brand-400">•</span>
             {it}

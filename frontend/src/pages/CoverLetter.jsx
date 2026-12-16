@@ -1,43 +1,27 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
+import { useState } from "react";
+import { api, requestError } from "../lib/api";
+import AnalysisJobPicker, { useAnalysisInputs } from "../components/AnalysisJobPicker";
 
 const COMPANY_TYPES = ["startup", "faang", "enterprise", "ai"];
 
 export default function CoverLetter() {
-  const nav = useNavigate();
-  const [resumeId, setResumeId] = useState(null);
-  const [jobs, setJobs] = useState([]);
-  const [jobId, setJobId] = useState(null);
+  const inputs = useAnalysisInputs();
+  const { resumeId, jobId } = inputs;
   const [companyType, setCompanyType] = useState("startup");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api.activeResume().then((r) => setResumeId(r.id)).catch(() => {});
-    api
-      .recommendations()
-      .then((recs) => {
-        if (recs.length) {
-          setJobs(recs);
-          setJobId(recs[0].job.id);
-        } else {
-          return api.allJobs().then((all) => {
-            const shaped = all.map((j) => ({ job: j, final_score: 0 }));
-            setJobs(shaped);
-            if (shaped[0]) setJobId(shaped[0].job.id);
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const [error, setError] = useState("");
 
   const generate = async () => {
     if (!resumeId || !jobId) return;
     setBusy(true);
+    setError("");
+    setContent("");
     try {
       const res = await api.coverLetter(resumeId, jobId, companyType);
       setContent(res.content);
+    } catch (err) {
+      setError(requestError(err, "Couldn’t complete the request. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -49,42 +33,25 @@ export default function CoverLetter() {
     a.href = URL.createObjectURL(blob);
     a.download = "cover-letter.txt";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="section-title">Cover Letter Generator</h1>
       <div className="card flex flex-wrap items-end gap-3">
-        <div className="flex-1">
-          <label className="text-sm text-slate-500 dark:text-slate-300">Target job</label>
-          {jobs.length === 0 ? (
-            <p className="mt-1 text-sm text-slate-400 dark:text-slate-500">
-              No jobs yet —{" "}
-              <button className="font-semibold text-brand-600 underline dark:text-brand-400" onClick={() => nav("/jobs")}>
-                search for jobs
-              </button>{" "}
-              first.
-            </p>
-          ) : (
-            <select
-              className="input mt-1"
-              value={jobId ?? ""}
-              onChange={(e) => setJobId(Number(e.target.value))}
-            >
-              {jobs.map((j) => (
-                <option key={j.job.id} value={j.job.id}>
-                  {j.job.title} — {j.job.company}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        <AnalysisJobPicker inputs={inputs} busy={busy} onChange={(id) => {
+          inputs.setJobId(id);
+          setError("");
+          setContent("");
+        }} />
         <div>
           <label className="text-sm text-slate-500 dark:text-slate-300">Company type</label>
           <select
             className="input mt-1"
             value={companyType}
-            onChange={(e) => setCompanyType(e.target.value)}
+            disabled={busy}
+            onChange={(e) => { setCompanyType(e.target.value); setContent(""); }}
           >
             {COMPANY_TYPES.map((c) => (
               <option key={c} value={c}>
@@ -96,11 +63,13 @@ export default function CoverLetter() {
         <button
           className="btn"
           onClick={generate}
-          disabled={busy || !resumeId || !jobId || jobs.length === 0}
+          disabled={busy || !resumeId || !jobId}
         >
           {busy ? "Generating…" : "Generate"}
         </button>
       </div>
+
+      {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
 
       {content && (
         <div className="card space-y-3">
