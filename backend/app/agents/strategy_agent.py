@@ -6,8 +6,11 @@ a phased roadmap.
 """
 from __future__ import annotations
 
+from pydantic import ValidationError
+
 from app.agents.base import llm_json, track
 from app.agents.state import TalentTrailState
+from app.schemas import RoadmapResult
 
 _SYSTEM = (
     "You are a senior career coach for software/AI roles. Using the candidate "
@@ -45,5 +48,16 @@ def career_strategy_node(state: TalentTrailState) -> dict:
             "90_days": ["Apply to 20 tailored roles"],
         },
     }
-    result = llm_json(_SYSTEM, user, temperature=0.4, fallback=fallback) or fallback
+    result = llm_json(_SYSTEM, user, temperature=0.4, fallback=fallback)
+    try:
+        result = RoadmapResult.model_validate(result).model_dump()
+    except ValidationError:
+        result = fallback
+    else:
+        roadmap = result["roadmap"]
+        result["roadmap"] = {
+            phase: roadmap[phase] if isinstance(roadmap.get(phase), list) and
+            all(isinstance(step, str) for step in roadmap[phase]) else default
+            for phase, default in fallback["roadmap"].items()
+        }
     return {"recommendations": result}

@@ -73,7 +73,7 @@ def analyze_resume(db: Session, resume: models.Resume) -> models.Resume:
         db.add(
             models.Project(
                 resume_id=resume.id,
-                name=str(p.get("name", "Project")),
+                name=p.get("name", "Project")[:255],
                 description=p.get("description"),
                 tech_stack=p.get("tech_stack"),
             )
@@ -169,17 +169,17 @@ def search_and_rank_jobs(
 def _persist_jobs(db: Session, jobs: list[dict]) -> list[models.JobPosting]:
     out: list[models.JobPosting] = []
     for j in jobs:
-        existing = (
-            db.query(models.JobPosting)
-            .filter(models.JobPosting.external_id == j.get("external_id"))
-            .first()
-        )
+        source = j.get("source", models.JobSource.MANUAL)
+        external_id = j.get("external_id")
+        existing = None
+        if external_id:
+            existing = db.query(models.JobPosting).filter_by(source=source, external_id=external_id).first()
         if existing:
             out.append(existing)
             continue
         posting = models.JobPosting(
-            external_id=j.get("external_id"),
-            source=j.get("source", models.JobSource.MANUAL),
+            external_id=external_id,
+            source=source,
             title=j["title"],
             company=j["company"],
             location=j.get("location"),
@@ -189,6 +189,7 @@ def _persist_jobs(db: Session, jobs: list[dict]) -> list[models.JobPosting]:
             posted_at=j.get("posted_at"),
         )
         db.add(posting)
+        db.flush()
         out.append(posting)
     db.commit()
     for p in out:
@@ -356,12 +357,18 @@ def run_full_pipeline(db: Session, user: models.User, query: str, location: str 
     )
     try:
         final = build_graph().invoke(state)
+        ranked = [match for match in final.get("ranked_jobs", []) if match.get("job")]
+        postings = _persist_jobs(db, [match["job"] for match in ranked]) if ranked else []
+        for match, posting in zip(ranked, postings):
+            match["job"] = {**match["job"], "id": posting.id}
+        final["ranked_jobs"] = ranked
         run.status = "completed"
         run.execution_history = final.get("execution_history")
     except Exception as exc:  # pragma: no cover
+        db.rollback()
         run.status = "failed"
         run.error = str(exc)
-        final = {"errors": [{"error": str(exc)}]}
+        final = {"errors": [{"error": "Autopilot couldn’t complete the run. Please try again."}]}
     finally:
         run.duration_ms = int((time.perf_counter() - start) * 1000)
         db.commit()
@@ -373,6 +380,13 @@ def run_full_pipeline(db: Session, user: models.User, query: str, location: str 
         "optimized_resume": final.get("optimized_resume", {}),
         "cover_letters": final.get("cover_letters", {}),
         "recommendations": final.get("recommendations", {}),
-        "execution_history": final.get("execution_history", []),
+        "execution_history": [
+            {"agent": entry["agent"], "status": entry["status"], "ms": entry["ms"]}
+            for entry in final.get("execution_history", [])
+        ],
+        "errors": [
+            {"agent": error["agent"], "error": "This step couldn’t complete."} if "agent" in error else error
+            for error in final.get("errors", [])
+        ],
         "run_id": run.id,
     }

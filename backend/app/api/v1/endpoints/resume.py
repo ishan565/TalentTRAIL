@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -13,7 +14,7 @@ from app.services import copilot_service as svc
 
 router = APIRouter(prefix="/resume", tags=["resume"])
 
-_ALLOWED = {".pdf", ".docx", ".doc", ".txt", ".md"}
+_ALLOWED = {".pdf", ".docx", ".txt", ".md"}
 
 
 @router.post("/upload", response_model=ResumeOut)
@@ -28,13 +29,14 @@ async def upload_resume(
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in _ALLOWED:
         raise HTTPException(status_code=400, detail=f"Unsupported file type {ext}")
-    data = await file.read()
-    if len(data) > settings.MAX_UPLOAD_MB * 1024 * 1024:
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
         raise HTTPException(status_code=413, detail="File too large")
     if not data:
         raise HTTPException(status_code=400, detail="Empty file")
 
-    return svc.create_resume_from_upload(db, current, file.filename, data)
+    return await run_in_threadpool(svc.create_resume_from_upload, db, current, file.filename or "", data)
 
 
 @router.post("/{resume_id}/analyze", response_model=ResumeOut)
