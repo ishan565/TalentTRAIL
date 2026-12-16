@@ -31,17 +31,30 @@ def resume_analysis_node(state: TalentTrailState) -> dict:
     if not raw_text:
         return {"resume_data": resume}
 
-    parsed = llm_json(_SYSTEM, raw_text[:12000], fallback={}) or {}
+    result = llm_json(_SYSTEM, raw_text[:12000], fallback={})
+    parsed = result if isinstance(result, dict) else {}
 
     # Deterministic safety net: ensure skills are populated.
     detected = sorted(tu.extract_skills(raw_text))
-    parsed.setdefault("skills", [])
-    merged_skills = sorted({*map(str.lower, parsed["skills"]), *detected})
-    parsed["skills"] = merged_skills
-    parsed.setdefault("projects", [])
-    parsed.setdefault("education", [])
-    parsed.setdefault("experience", [])
-    parsed.setdefault("summary", raw_text[:300])
+    skills = parsed.get("skills")
+    supplied = (
+        {item.strip().lower()[:120] for item in skills if isinstance(item, str) and item.strip()}
+        if isinstance(skills, list) else set()
+    )
+    parsed["skills"] = sorted({*supplied, *detected})
+    list_fields = {"tech_stack", "highlights"}
+    for key in ("projects", "education", "experience"):
+        items = parsed.get(key)
+        parsed[key] = [
+            {
+                field: value for field, value in item.items()
+                if (field not in list_fields and isinstance(value, str)) or
+                (field in list_fields and isinstance(value, list) and all(isinstance(part, str) for part in value))
+            }
+            for item in items if isinstance(item, dict)
+        ] if isinstance(items, list) else []
+    if not isinstance(parsed.get("summary"), str) or not parsed["summary"].strip():
+        parsed["summary"] = raw_text[:300]
     parsed["raw_text"] = raw_text
 
     return {"resume_data": parsed}

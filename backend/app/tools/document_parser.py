@@ -48,26 +48,45 @@ def _clean_text(text: str) -> str:
 
 
 def extract_text(filename: str, data: bytes) -> str:
-    """Dispatch on file extension and return best-effort plain text."""
+    """Extract readable text from a supported resume document."""
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
-        return _clean_text(_extract_pdf(data))
-    if suffix in (".docx", ".doc"):
-        return _clean_text(_extract_docx(data))
-    if suffix in (".txt", ".md"):
-        return _clean_text(data.decode("utf-8", errors="ignore"))
-    raise ValueError(f"Unsupported resume type: {suffix}")
+        text = _extract_pdf(data)
+    elif suffix == ".docx":
+        text = _extract_docx(data)
+    elif suffix in (".txt", ".md"):
+        text = data.decode("utf-8", errors="ignore")
+    else:
+        raise ValueError(f"Unsupported resume type: {suffix or 'no extension'}")
+
+    text = _clean_text(text)
+    if not text:
+        raise ValueError("No readable text found. Upload a text-based PDF, DOCX, or TXT file.")
+    return text
 
 
 def _extract_pdf(data: bytes) -> str:
     from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
 
-    reader = PdfReader(io.BytesIO(data))
-    return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if not reader.is_encrypted:
+            return "\n".join((page.extract_text() or "") for page in reader.pages)
+    except (PdfReadError, ValueError, KeyError) as exc:
+        raise ValueError("Couldn’t read this PDF. Save a new copy and try again.") from exc
+    raise ValueError("This PDF is encrypted. Upload an unlocked copy.")
 
 
 def _extract_docx(data: bytes) -> str:
-    from docx import Document
+    from zipfile import BadZipFile
 
-    doc = Document(io.BytesIO(data))
-    return "\n".join(p.text for p in doc.paragraphs).strip()
+    from docx import Document
+    from docx.opc.exceptions import PackageNotFoundError
+    from lxml.etree import XMLSyntaxError
+
+    try:
+        doc = Document(io.BytesIO(data))
+        return "\n".join(p.text for p in doc.paragraphs)
+    except (BadZipFile, PackageNotFoundError, XMLSyntaxError, KeyError, ValueError) as exc:
+        raise ValueError("Couldn’t read this DOCX file. Save a new copy and try again.") from exc

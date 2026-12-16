@@ -48,7 +48,10 @@ def _experience_match(resume: dict, job_text: str) -> float:
 
     req = re.search(r"(\d+)\+?\s*years?", job_text.lower())
     required_years = int(req.group(1)) if req else 0
-    candidate_years = float(resume.get("years_of_experience") or 0)
+    try:
+        candidate_years = float(resume.get("years_of_experience") or 0)
+    except (TypeError, ValueError):
+        candidate_years = 0.0
     if required_years == 0:
         return 1.0 if candidate_years > 0 else 0.6
     return max(0.0, min(1.0, candidate_years / required_years))
