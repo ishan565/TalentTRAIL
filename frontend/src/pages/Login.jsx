@@ -7,8 +7,8 @@ export default function Login() {
   const { login, register } = useAuth();
   const nav = useNavigate();
   const [mode, setMode] = useState("login");
-  const [email, setEmail] = useState("demo@talenttrail.dev");
-  const [password, setPassword] = useState("demo1234");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,16 @@ export default function Login() {
       else await register(email, password, name);
       nav("/");
     } catch (err) {
-      setError(err?.response?.data?.detail ?? "Authentication failed");
+      const detail = err?.response?.data?.detail;
+      if (typeof detail === "string") {
+        setError(detail);
+      } else if (Array.isArray(detail) && detail[0]?.msg) {
+        setError(detail[0].msg);
+      } else if (err?.response) {
+        setError("Authentication failed. Please try again.");
+      } else {
+        setError("Couldn’t reach TalentTrail. The server may be starting up. Please try again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -88,6 +97,8 @@ export default function Login() {
               className="input"
               type="email"
               placeholder="Email"
+              autoComplete="username"
+              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -95,11 +106,13 @@ export default function Login() {
               className="input"
               type="password"
               placeholder="Password"
+              autoComplete={mode === "register" ? "new-password" : "current-password"}
+              required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             {error && (
-              <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
                 {error}
               </p>
             )}
@@ -116,11 +129,6 @@ export default function Login() {
               {mode === "login" ? "Register" : "Sign in"}
             </button>
           </p>
-          <div className="mt-5 rounded-xl border border-dashed border-brand-200 bg-brand-50/60 px-4 py-3 text-center text-xs text-slate-500 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-slate-300">
-            <span className="font-semibold text-brand-700 dark:text-brand-300">Demo account</span>
-            <br />
-            demo@talenttrail.dev · demo1234
-          </div>
         </div>
       </div>
     </div>
