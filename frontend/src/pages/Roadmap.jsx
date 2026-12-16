@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 import { Map } from "lucide-react";
 
 function Section({ title, items = [] }) {
@@ -7,7 +7,7 @@ function Section({ title, items = [] }) {
     <div className="card">
       <h3 className="mb-2 font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
       <ul className="list-inside list-disc space-y-1 text-sm text-slate-600 dark:text-slate-300">
-        {items.map((i) => (
+        {(Array.isArray(items) ? items.filter((item) => typeof item === "string") : []).map((i) => (
           <li key={i}>{i}</li>
         ))}
       </ul>
@@ -18,11 +18,15 @@ function Section({ title, items = [] }) {
 export default function Roadmap() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const generate = async () => {
     setBusy(true);
+    setError("");
     try {
       setData(await api.roadmap());
+    } catch (err) {
+      setError(requestError(err, "Couldn’t generate a career roadmap. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -36,6 +40,8 @@ export default function Roadmap() {
           <Map size={16} /> {busy ? "Generating…" : "Generate"}
         </button>
       </div>
+
+      {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
 
       {data && (
         <>

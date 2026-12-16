@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Bot, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
   const { login, register } = useAuth();
-  const nav = useNavigate();
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,7 +18,6 @@ export default function Login() {
     try {
       if (mode === "login") await login(email, password);
       else await register(email, password, name);
-      nav("/");
     } catch (err) {
       const detail = err?.response?.data?.detail;
       if (typeof detail === "string") {

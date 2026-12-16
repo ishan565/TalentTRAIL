@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Briefcase, TrendingUp, Award, GitBranch } from "lucide-react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 import AnalyticsCharts from "../components/AnalyticsCharts";
 
 function Stat({ label, value, icon: Icon, gradient }) {
@@ -26,10 +26,27 @@ function Stat({ label, value, icon: Icon, gradient }) {
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    api.analytics().then(setData).catch(() => setData(null));
-  }, []);
+    let ignore = false;
+    api.analytics().then((result) => { if (!ignore) setData(result); }).catch((err) => {
+      if (!ignore) setError(requestError(err, "Couldn’t load dashboard statistics."));
+    });
+    return () => { ignore = true; };
+  }, [attempt]);
+
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <h1 className="section-title">Dashboard</h1>
+        {error ? (
+          <p role="alert">{error} <button className="underline" onClick={() => { setError(""); setAttempt((n) => n + 1); }}>Try again</button></p>
+        ) : <p role="status">Loading dashboard…</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

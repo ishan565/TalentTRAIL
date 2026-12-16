@@ -15,7 +15,7 @@ import {
   Download,
   RefreshCw,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, requestError } from "../lib/api";
 import ATSScoreCard from "../components/ATSScoreCard";
 import KeywordGapTable from "../components/KeywordGapTable";
 
@@ -102,12 +102,18 @@ export default function Copilot() {
 
   // Resume the flow if a resume already exists
   useEffect(() => {
+    let ignore = false;
     api
       .activeResume()
       .then((r) => {
-        if (r?.parsed) setResume(r);
+        if (!ignore && r?.parsed) setResume(r);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!ignore && err?.response?.status !== 404) {
+          setError(requestError(err, "Couldn’t load your current resume."));
+        }
+      });
+    return () => { ignore = true; };
   }, []);
 
   const run = async (label, fn) => {
@@ -117,7 +123,7 @@ export default function Copilot() {
     try {
       await fn();
     } catch (e) {
-      setError(e?.response?.data?.detail ?? "Something went wrong. Try again.");
+      setError(requestError(e, "Something went wrong. Try again."));
     } finally {
       setBusy(false);
       setBusyLabel("");
@@ -126,6 +132,10 @@ export default function Copilot() {
 
   // ---- Step 0: upload + parse + analyze ----
   const handleFile = async (file) => {
+    if (file.size > 10 * 1024 * 1024 || file.size === 0) {
+      setError(file.size === 0 ? "The file is empty." : "Choose a file that is 10 MB or smaller.");
+      return;
+    }
     await run("Parsing your resume…", async () => {
       const uploaded = await api.uploadResume(file);
       const analyzed = await api.analyzeResume(uploaded.id);
@@ -200,6 +210,7 @@ export default function Copilot() {
     a.href = URL.createObjectURL(blob);
     a.download = "cover-letter.txt";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   const restart = () => {
@@ -264,7 +275,7 @@ export default function Copilot() {
                 <span className="text-xs text-slate-400">Max 10 MB</span>
                 <input
                   type="file"
-                  accept=".pdf,.docx,.doc,.txt,.md"
+                  accept=".pdf,.docx,.txt,.md"
                   className="hidden"
                   onChange={(e) =>
                     e.target.files?.[0] && handleFile(e.target.files[0])

@@ -7,12 +7,26 @@ const BASE_URL =
 
 const TOKEN_KEY = "talenttrail_token";
 const AUTH_TIMEOUT_MS = 60000;
+const AI_TIMEOUT_MS = 180000;
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
-const http = axios.create({ baseURL: BASE_URL });
+export function requestError(error, fallback) {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const message = detail.find((item) => typeof item?.msg === "string")?.msg;
+    if (message) return message;
+  }
+  if (error?.code === "ECONNABORTED" || error?.code === "ETIMEDOUT") {
+    return "TalentTrail took too long to respond. Please try again.";
+  }
+  return fallback;
+}
+
+const http = axios.create({ baseURL: BASE_URL, timeout: 75000 });
 
 http.interceptors.request.use((config) => {
   const token = getToken();
@@ -23,9 +37,17 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (r) => r,
   (error) => {
-    if (error.response?.status === 401) {
+    const token = getToken();
+    const usedToken = error.config?.headers?.Authorization;
+    if (
+      error.response?.status === 401 && token && usedToken === `Bearer ${token}` &&
+      !error.config?.url?.startsWith("/auth/")
+    ) {
       clearToken();
-      if (location.pathname !== "/login") location.href = "/login";
+      if (location.pathname !== "/login") {
+        const next = encodeURIComponent(location.pathname + location.search + location.hash);
+        location.replace(`/login?next=${next}`);
+      }
     }
     return Promise.reject(error);
   }
@@ -55,7 +77,7 @@ export const api = {
     return (await http.post("/resume/upload", fd)).data;
   },
   async analyzeResume(id) {
-    return (await http.post(`/resume/${id}/analyze`)).data;
+    return (await http.post(`/resume/${id}/analyze`, null, { timeout: AI_TIMEOUT_MS })).data;
   },
   async activeResume() {
     return (await http.get("/resume/active")).data;
@@ -67,10 +89,16 @@ export const api = {
       await http.get("/jobs/search", {
         params: { query, location, internships },
       })
-    ).data.results;
+    ).data.results.filter((ranked) => ranked?.job);
   },
   async recommendations() {
-    return (await http.get("/jobs/recommendations")).data.results;
+    const { data } = await http.get("/jobs/recommendations");
+    const seen = new Set();
+    return data.results.filter((ranked) => {
+      if (!ranked?.job || seen.has(ranked.job.id)) return false;
+      seen.add(ranked.job.id);
+      return true;
+    });
   },
   async allJobs(limit = 50) {
     return (await http.get("/jobs/all", { params: { limit } })).data.results;
@@ -81,7 +109,7 @@ export const api = {
     return (
       await http.post("/pipeline/run", null, {
         params: { query, location: location || undefined },
-        timeout: 180000,
+        timeout: AI_TIMEOUT_MS,
       })
     ).data;
   },
@@ -94,11 +122,11 @@ export const api = {
     return (await http.post("/keywords/analyze", { resume_id, job_id })).data;
   },
   async optimize(resume_id, job_id) {
-    return (await http.post("/resume/optimize", { resume_id, job_id })).data;
+    return (await http.post("/resume/optimize", { resume_id, job_id }, { timeout: AI_TIMEOUT_MS })).data;
   },
   async coverLetter(resume_id, job_id, company_type) {
     return (
-      await http.post("/cover-letter/generate", { resume_id, job_id, company_type })
+      await http.post("/cover-letter/generate", { resume_id, job_id, company_type }, { timeout: AI_TIMEOUT_MS })
     ).data;
   },
 
@@ -121,7 +149,7 @@ export const api = {
     return (await http.get("/analytics")).data;
   },
   async roadmap() {
-    return (await http.get("/career-roadmap")).data;
+    return (await http.get("/career-roadmap", { timeout: AI_TIMEOUT_MS })).data;
   },
 };
 

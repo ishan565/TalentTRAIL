@@ -6,18 +6,36 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!getToken()) {
       setLoading(false);
       return;
     }
+    let ignore = false;
     api
       .me()
-      .then(setUser)
-      .catch(() => clearToken())
-      .finally(() => setLoading(false));
-  }, []);
+      .then((profile) => {
+        if (!ignore) setUser(profile);
+      })
+      .catch((error) => {
+        if (ignore) return;
+        if (error?.response?.status === 401) clearToken();
+        else setSessionError(true);
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false);
+      });
+    return () => { ignore = true; };
+  }, [attempt]);
+
+  const retrySession = () => {
+    setSessionError(false);
+    setLoading(true);
+    setAttempt((previous) => previous + 1);
+  };
 
   const login = async (email, password) => {
     await api.login(email, password);
@@ -32,11 +50,12 @@ export function AuthProvider({ children }) {
   const logout = () => {
     clearToken();
     setUser(null);
-    location.href = "/login";
+    setSessionError(false);
+    setLoading(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, sessionError, retrySession, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
