@@ -6,6 +6,7 @@ const BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
 
 const TOKEN_KEY = "talenttrail_token";
+const AUTH_TIMEOUT_MS = 60000;
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
@@ -34,15 +35,17 @@ export const api = {
   // auth
   async login(email, password) {
     const form = new URLSearchParams({ username: email, password });
-    const { data } = await http.post("/auth/login", form);
+    const { data } = await http.post("/auth/login", form, { timeout: AUTH_TIMEOUT_MS });
     setToken(data.access_token);
     return data;
   },
   async register(email, password, full_name) {
-    return (await http.post("/auth/register", { email, password, full_name })).data;
+    return (
+      await http.post("/auth/register", { email, password, full_name }, { timeout: AUTH_TIMEOUT_MS })
+    ).data;
   },
   async me() {
-    return (await http.get("/auth/me")).data;
+    return (await http.get("/auth/me", { timeout: AUTH_TIMEOUT_MS })).data;
   },
 
   // resume

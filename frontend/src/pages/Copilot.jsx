@@ -115,10 +115,9 @@ export default function Copilot() {
     setBusyLabel(label);
     setError("");
     try {
-      return await fn();
+      await fn();
     } catch (e) {
       setError(e?.response?.data?.detail ?? "Something went wrong. Try again.");
-      throw e;
     } finally {
       setBusy(false);
       setBusyLabel("");
